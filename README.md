@@ -9,5 +9,8 @@ kutusuna sırayla yazın:
 /kurulum:kur <kurulum kodunuz>
 ```
 
+Mac'te Claude uygulamasının Code sekmesine davet e-postanızdaki mesajı yapıştırmanız yeterlidir; Claude'un izlediği
+adımlar [MAC.md](MAC.md) dosyasındadır.
+
 Kurulum kodunu Sapproval Ekibi size iletir. Bu depo sadece kurulum adımlarını içerir; ürünün kendisi
 kodunuzla kaydolan bilgisayarlara açılır.

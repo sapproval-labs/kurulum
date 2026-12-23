@@ -4,7 +4,9 @@
 // Sapproval setup from inside Claude Code (/kurulum:kur <code>), the fallback when the installer window
 // cannot be run. Same steps as install.ps1 -Kod: register this PC with the setup code (erisim.js, a copy of
 // the plugin's lib/erisim.js), add the Sapproval marketplace and plugin, turn on auto-update, connect the
-// company's team settings. Safe to run again: finished steps are skipped.
+// company's team settings. The Mac setup script (installer/kurulum-mac.sh) runs this file too; on a Mac it also puts
+// "Sapproval Ayarları" on the Desktop. Safe to run again: finished steps are skipped.
+// --ayarlar (when Claude runs it): opens the settings screen at the end; the Terminal script asks for itself.
 // Prints progress lines, then one JSON line: { ok, need?, manual?, error? }.
 
 const fs = require('fs');
@@ -61,7 +63,7 @@ function pluginRoot() {
 }
 
 async function main() {
-  const code = process.argv.slice(2).join(' ').trim();
+  const code = process.argv.slice(2).filter((a) => a !== '--ayarlar').join(' ').trim();
   if (!nodeOk()) return done({ ok: false, need: 'node', error: `Node.js ${process.versions.node} eski; 22.19 veya üstü gerekli.` });
   if (!has('git')) return done({ ok: false, need: 'git', error: 'Git kurulu değil.' });
   say('✓ Node.js ve Git hazır');
@@ -76,7 +78,7 @@ async function main() {
       // Not reached, or the PC clock is wrong: say so, the code is not the problem. A registration the service does not
       // know (unknown_device, signature) is registered again with the code below.
       if (e.code === 'offline') return done({ ok: false, error: e.message });
-      if (e.code === 'clock') return done({ ok: false, error: `${e.message} Windows'ta "Saati otomatik olarak ayarla"yı açıp tekrar deneyin.` });
+      if (e.code === 'clock') return done({ ok: false, error: `${e.message} ${process.platform === 'darwin' ? 'Sistem Ayarları → Genel → Tarih ve Saat\'te' : 'Windows\'ta'} saati otomatik ayarlamayı açıp tekrar deneyin.` });
       st = null;
     }
   }
@@ -154,9 +156,28 @@ async function main() {
       say(`! Şirket ayarları bağlanamadı: ${e.message}. Kurulum ekranından da bağlanabilir.`);
     }
   }
+  // On a Mac the settings app is made here: nothing else makes it (on Windows the plugin does, at its first start).
+  if (root && process.platform === 'darwin') {
+    try {
+      const lib = (f) => require(path.join(root, 'lib', f));
+      fs.mkdirSync(lib('systems').HOME_DIR, { recursive: true });
+      lib('runtime').install();
+      lib('kisayol').create();
+      say('✓ Masaüstüne "Sapproval Ayarları" eklendi');
+    } catch (e) {
+      say(`! Masaüstü kısayolu oluşturulamadı (${e.message}). Claude'da /sapproval:setup yazarak da açabilirsiniz.`);
+    }
+  }
+  // The SAP user and password go into the settings screen, never into the chat. Not opening is no failure of the setup.
+  if (root && process.argv.includes('--ayarlar')) {
+    const r = spawnSync(process.execPath, [path.join(root, 'ui', 'start.js'), os.homedir()], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    if (r.status === 0) say('✓ Ayar ekranı tarayıcıda açıldı: SAP kullanıcı adınızı ve şifrenizi orada girin');
+    else say('! Ayar ekranı açılamadı. Claude\'u yeniden açınca /sapproval:setup yazarak açabilirsiniz.');
+  }
   // Sapproval Scribe is a desktop program of its own: this path does not install it.
   if ((st.customer.products || []).includes('scribe')) {
-    say('ℹ Şirketinizin lisansında Sapproval Scribe (Teams toplantı asistanı) da var. Davet e-postanızdaki Scribe bağlantısından '
+    if (process.platform === 'darwin') say('ℹ Şirketinizin lisansındaki Sapproval Scribe (Teams toplantı asistanı) yalnızca Windows\'ta çalışır; bu Mac\'e kurulmaz.');
+    else say('ℹ Şirketinizin lisansında Sapproval Scribe (Teams toplantı asistanı) da var. Davet e-postanızdaki Scribe bağlantısından '
       + 'bu bilgisayara kurun; bağlantınız yoksa ekip yöneticinizden ya da Sapproval Ekibi\'nden Scribe daveti isteyin.');
   }
   return done({ ok: true });

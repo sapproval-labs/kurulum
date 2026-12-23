@@ -124,20 +124,66 @@ function request(method, p, body, { sign = null, bearer = null, timeout = 15000,
   });
 }
 
+// This node, by a path that stays: Homebrew on a Mac runs node from a folder per version
+// (/opt/homebrew/Cellar/node/24.1.0/bin/node), which its next upgrade deletes; opt/node always points at the current one.
+function nodePath(exe = process.execPath, exists = fs.existsSync) {
+  const m = /^(.*)\/Cellar\/([^/]+)\/[^/]+\/bin\/node$/.exec(exe);
+  const stable = m && `${m[1]}/opt/${m[2]}/bin/node`;
+  return stable && exists(stable) ? stable : exe;
+}
+
 // git uses this file (copied to ~/.sapproval/runtime) for https://github.com/sapproval-labs only. The
 // empty helper first clears inherited helpers for that address, so no sign-in window ever appears.
 function configureGit() {
   fs.mkdirSync(path.dirname(RUNTIME_COPY), { recursive: true });
   if (path.resolve(__filename) !== path.resolve(RUNTIME_COPY)) fs.copyFileSync(__filename, RUNTIME_COPY);
   const fwd = (p) => p.replace(/\\/g, '/');
-  const helper = `!"${fwd(process.execPath)}" "${fwd(RUNTIME_COPY)}" credential`;
+  const helper = `!"${fwd(nodePath())}" "${fwd(RUNTIME_COPY)}" credential`;
   const key = `credential.${ORG_URL}.helper`;
   const git = (args) => execFileSync('git', ['config', '--global', ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  try { git(['--unset-all', key]); } catch { /* not set */ }
+  // The whole section goes first: git would otherwise write the helper back into the section's old place, before a
+  // GitHub sign-in made later (helperActive below).
+  try { git(['--remove-section', `credential.${ORG_URL}`]); } catch { /* not set */ }
   git(['--add', key, '']);
   git(['--add', key, helper]);
   git([`credential.${ORG_URL}.useHttpPath`, 'true']);
   return helper;
+}
+
+// Whether git still asks this PC's helper for Sapproval repositories. git reads the settings in file order, whatever
+// address they name: "gh auth login" run after the activation adds a section for https://github.com whose empty helper
+// clears ours, and git then uses that GitHub account, which has no access to the company's repository.
+function helperActive() {
+  let out = '';
+  try {
+    out = execFileSync('git', ['config', '--global', '--includes', '-z', '--get-regexp', '^credential\\..*helper$'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000 });
+  } catch (e) {
+    if (e.status !== 1) throw e; // 1: no such setting
+  }
+  let active = false;
+  for (const entry of out.split('\0').filter(Boolean)) {
+    const nl = entry.indexOf('\n');
+    const key = nl < 0 ? entry : entry.slice(0, nl);
+    const value = nl < 0 ? '' : entry.slice(nl + 1);
+    const address = key.slice('credential.'.length, -'.helper'.length).replace(/\/+$/, '').toLowerCase();
+    if (key !== 'credential.helper' && address !== 'https://github.com' && address !== ORG_URL) continue;
+    if (!value) active = false;
+    else if (address === ORG_URL && /erisim\.js" credential$/.test(value)) active = true;
+  }
+  return active;
+}
+
+// Puts the helper of a registered PC back when another GitHub sign-in pushed it aside (lib/team.js, before it talks to
+// the company's repository). Other GitHub repositories keep that sign-in. True when repaired; never throws.
+function ensureGit() {
+  try {
+    if (!isActivated() || helperActive()) return false;
+    configureGit();
+    return true;
+  } catch {
+    return false; // git missing or its settings locked: tried again at the next sync
+  }
 }
 
 function unconfigureGit() {
@@ -303,7 +349,7 @@ async function scribeInstaller(dir, installed = '') {
   return { ok: true, file, version: m.surum };
 }
 
-module.exports = { SERVER, STATE_FILE, RUNTIME_COPY, ORG_URL, readState, isActivated, activate, deactivate, status, token, configureGit, request, scribeInstaller };
+module.exports = { SERVER, STATE_FILE, RUNTIME_COPY, ORG_URL, readState, isActivated, activate, deactivate, status, token, configureGit, ensureGit, nodePath, request, scribeInstaller };
 
 if (require.main === module) {
   const [cmd, arg] = process.argv.slice(2);

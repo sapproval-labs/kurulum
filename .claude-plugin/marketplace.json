@@ -7,7 +7,7 @@
       "name": "kurulum",
       "source": "./plugins/kurulum",
       "description": "Sapproval Labs'ı kurulum kodunuzla kurar (/kurulum:kur <kod>).",
-      "version": "1.0.1"
+      "version": "1.1.0"
     }
   ]
 }
